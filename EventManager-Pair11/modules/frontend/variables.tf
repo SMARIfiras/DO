@@ -21,3 +21,4 @@ variable "laptop_a_ip" {
   type        = string
   default     = "10.40.119.97"
 }
+

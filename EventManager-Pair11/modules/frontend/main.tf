@@ -88,3 +88,4 @@ resource "kubernetes_service" "frontend-service" {
     }
   }
 }
+

@@ -1,4 +1,4 @@
-name: Event Manager CI/CD Pipeline
+name: Event Manager CI/CD & GitOps Pipeline
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
       run:
         working-directory: EventManager-Pair11
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Set up Python 3.10
         uses: actions/setup-python@v4
@@ -28,80 +28,61 @@ jobs:
       - name: Run Unit & Integration Tests
         run: pytest
 
-  build-and-push-backend:
-    needs: test
+  lint-and-sec:
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    defaults:
+      run:
+        working-directory: EventManager-Pair11
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - name: Log in to Docker Hub
-        env:
-          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
-        if: env.DOCKER_HUB_TOKEN != ''
-        uses: docker/login-action@v2
-        with:
-          username: ${{ secrets.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
 
-      - name: Build & Push Backend Image
-        env:
-          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
-        uses: docker/build-push-action@v4
-        with:
-          context: ./EventManager-Pair11
-          file: ./EventManager-Pair11/Dockerfile
-          push: ${{ env.DOCKER_HUB_TOKEN != '' }}
-          tags: ${{ secrets.DOCKER_HUB_USERNAME || 'smrfiras1' }}/eventmanager-backend:latest
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive
 
-  build-and-push-frontend:
-    needs: test
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-    steps:
-      - uses: actions/checkout@v3
+      - name: Terraform Init (No Backend)
+        run: terraform init -backend=false
 
-      - name: Log in to Docker Hub
-        env:
-          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
-        if: env.DOCKER_HUB_TOKEN != ''
-        uses: docker/login-action@v2
-        with:
-          username: ${{ secrets.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+      - name: Terraform Validate
+        run: terraform validate
 
-      - name: Build & Push Frontend Image
-        env:
-          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
-        uses: docker/build-push-action@v4
-        with:
-          context: ./EventManager-Pair11/frontend
-          file: ./EventManager-Pair11/frontend/Dockerfile
-          push: ${{ env.DOCKER_HUB_TOKEN != '' }}
-          tags: ${{ secrets.DOCKER_HUB_USERNAME || 'smrfiras1' }}/eventmanager-frontend:latest
+      - name: Run tfsec Static Security Scan
+        run: docker run --rm -v "${{ github.workspace }}/EventManager-Pair11:/src" aquasec/tfsec:latest /src
 
-  deploy:
-    needs: [build-and-push-backend, build-and-push-frontend]
-    runs-on: self-hosted
+  deploy-backend:
+    needs: [test, lint-and-sec]
+    runs-on: [self-hosted, backend-server]
     if: github.ref == 'refs/heads/main'
     defaults:
       run:
         working-directory: EventManager-Pair11
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+        with:
+          clean: false
 
-      - name: Dry-Run Check
-        run: kubectl apply --dry-run=client -f k8s/
+      - name: Terraform Init
+        run: terraform init
 
-      - name: Apply Manifests
-        run: kubectl apply -f k8s/
+      - name: Terraform Apply (Backend & Storage)
+        run: terraform apply -auto-approve -target=module.backend
 
-      - name: Rollout Restart
-        run: |
-          kubectl rollout restart deployment/backend-deployment
-          kubectl rollout restart deployment/frontend-deployment
+  deploy-frontend:
+    needs: [test, lint-and-sec, deploy-backend]
+    runs-on: [self-hosted, frontend-server]
+    if: github.ref == 'refs/heads/main'
+    defaults:
+      run:
+        working-directory: EventManager-Pair11
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
 
-      - name: Rollout Verification
-        run: |
-          kubectl rollout status deployment/backend-deployment
-          kubectl rollout status deployment/frontend-deployment
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Terraform Apply (Frontend)
+        run: terraform apply -auto-approve -target=module.frontend

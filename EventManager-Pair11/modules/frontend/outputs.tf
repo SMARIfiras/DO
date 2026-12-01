@@ -12,3 +12,4 @@ output "service_port" {
   description = "Port exposed by the frontend LoadBalancer Service"
   value       = kubernetes_service.frontend-service.spec[0].port[0].port
 }
+

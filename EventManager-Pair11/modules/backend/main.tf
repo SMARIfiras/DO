@@ -141,3 +141,4 @@ resource "kubernetes_service" "backend-service" {
     }
   }
 }
+

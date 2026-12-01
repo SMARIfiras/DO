@@ -17,3 +17,4 @@ output "service_port" {
   description = "Port exposed by the backend ClusterIP Service"
   value       = kubernetes_service.backend-service.spec[0].port[0].port
 }
+

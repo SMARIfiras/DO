@@ -17,4 +17,13 @@ events.db
 html/
 
 .vscode/
-.idea/
+.idea/
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+terraform.tfstate
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+*.tfvars
